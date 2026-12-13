@@ -44,7 +44,7 @@ class NullSms:
 
 def confirmation_text(shop: str, kind: str, b: dict) -> str:
     # SMS_SENDER: the registered sender name carriers expect at the start of each text (A2P), e.g.
-    # "Bayline Auto Care (a Local Launch demo)". Defaults to the shop name.
+    # "Bayline Auto Care (an Example Co demo)". Defaults to the shop name.
     shop = os.environ.get("SMS_SENDER") or shop
     when = f"{D.day_words(b['date'])} at {b['time']}"
     svc = b.get("service") or "your appointment"
