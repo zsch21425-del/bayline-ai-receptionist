@@ -302,7 +302,14 @@ def make_handler(store: Store):
             if p == "/bookings":
                 return self._send(200, bookings_page(store))
             if p == "/api/bookings":
-                return self._json({"bookings": store.bookings})
+                # Public demo: never show a customer's full phone or email (judges watch this page).
+                def pub(b):
+                    c = dict(b.get("customer") or {})
+                    ph = "".join(ch for ch in str(c.get("phone", "")) if ch.isdigit())
+                    c["phone"] = ("***-***-" + ph[-4:]) if ph else ""
+                    c["email"] = "hidden" if c.get("email") else ""
+                    return {**b, "customer": c}
+                return self._json({"bookings": [pub(b) for b in store.bookings]})
             if p == "/api/availability":
                 try:
                     start = date.fromisoformat(q.get("from") or store.today().isoformat())

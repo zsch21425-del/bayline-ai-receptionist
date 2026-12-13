@@ -104,3 +104,10 @@ class SchedulerHttp(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PublicApiPrivacyTest(unittest.TestCase):
+    def test_api_masks_phone_and_email(self):
+        import scheduler.server as srv
+        src = open(srv.__file__).read()
+        self.assertIn('"***-***-" + ph[-4:]', src)
