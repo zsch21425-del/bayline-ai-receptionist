@@ -1,0 +1,13 @@
+# local only: secrets, data, caches, private build notes
+.env
+*.env
+!.env.example
+data/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+node_modules/
+*.log
+BRIEF-*.md
+test-artifacts/

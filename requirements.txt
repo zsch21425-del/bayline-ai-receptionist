@@ -1,0 +1,5 @@
+aiohttp>=3.9
+websockets>=13
+playwright>=1.45
+# tests use the standard library's unittest; pytest also collects them:
+# pytest>=8
