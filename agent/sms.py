@@ -1,6 +1,6 @@
 """Text messages: the booking confirmation out, and replies in ("can I move it to Friday?").
 
-Gated by SMS_ENABLED. Real sending needs A2P 10DLC or toll-free verification on the number (Phase 3).
+Gated by SMS_ENABLED. Real sending needs the number in an A2P-registered messaging service (or toll-free verification).
 
 Inbound texts: Agent Connect's SMS channel needs Conversation Orchestrator (a Twilio-side setup), so in
 ConversationRelay-only mode inbound texts arrive on a plain Twilio Messaging webhook (POST /twilio/sms),
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 
 from . import dates as D
 
@@ -42,6 +43,9 @@ class NullSms:
 
 
 def confirmation_text(shop: str, kind: str, b: dict) -> str:
+    # SMS_SENDER: the registered sender name carriers expect at the start of each text (A2P), e.g.
+    # "Bayline Auto Care (a Local Launch demo)". Defaults to the shop name.
+    shop = os.environ.get("SMS_SENDER") or shop
     when = f"{D.day_words(b['date'])} at {b['time']}"
     svc = b.get("service") or "your appointment"
     if kind == "booked":

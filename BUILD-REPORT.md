@@ -214,7 +214,7 @@ Do these in order. Steps that spend money or touch an account are marked **(acco
    - Run it again with `--yes`. If it has to buy a number, add `--area-code NNN`.
    - Put the printed number in `TWILIO_PHONE_NUMBER` and restart the receptionist.
    - Run `--yes` once more: it should say "Nothing to change".
-5. **SMS registration** **(account)**
+5. **SMS** **(account)**: add the number to an existing A2P-verified messaging service (or register one if you have none).
    - Register A2P 10DLC for the local number: a brand, plus a campaign for customer-initiated
      appointment confirmations and changes. Or use a toll-free number with toll-free verification.
    - When it's approved, set `SMS_ENABLED=true` and restart. Until then calls work and texts are skipped.
