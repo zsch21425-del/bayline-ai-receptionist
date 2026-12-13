@@ -73,7 +73,70 @@ END_CALL = {
     "parameters": {"type": "object", "properties": {}, "required": []},
 }
 
-ALL_TOOLS = [FIND_TIMES, BOOK_SERVICE, TRANSFER, END_CALL]
+MOVE_BOOKING = {
+    "type": "function",
+    "name": "move_booking",
+    "description": (
+        "Move the caller's existing appointment to a new time on the shop's website. First call find_times for "
+        "the new day and time and let the caller pick one of the returned times; then call this with the "
+        "appointment's confirmation code and the picked date and time. Say 'One moment while I move that.' first. "
+        "Returns moved, taken (with new options), check_first, not_found, need_info, busy or failed. Never say it's "
+        "moved before it returns moved."),
+    "parameters": {"type": "object", "properties": {
+        "ref": {**_s, "description": "Confirmation code, like BAC-12345 (from the caller's records or the caller)"},
+        "date": {**_s, "description": "YYYY-MM-DD of the picked new time"},
+        "time": {**_s, "description": "Picked new start time, like 10:15 AM"},
+    }, "required": ["date", "time"]},
+}
+
+CANCEL_BOOKING = {
+    "type": "function",
+    "name": "cancel_booking",
+    "description": (
+        "Cancel the caller's existing appointment on the shop's website. Only after the caller clearly said yes to "
+        "'Do you want me to cancel your <service> on <day> at <time>?'. Returns cancelled, not_found, need_info, "
+        "busy or failed."),
+    "parameters": {"type": "object", "properties": {
+        "ref": {**_s, "description": "Confirmation code, like BAC-12345"},
+    }, "required": []},
+}
+
+TRANSFER_CALL = {
+    "type": "function",
+    "name": "transfer_call",
+    "description": (
+        "Warm-transfer the caller to a person in a department. Sales questions (buying a car, trade-in, financing) "
+        "-> sales. Parts questions -> parts. Service questions you can't handle, or they want a person -> service. "
+        "They ask for a manager, or they're upset and say yes to a manager -> service_manager (sales_manager if "
+        "it's about a sale). First say one short line, like 'Just a minute, I'll get you to our sales team.', then "
+        "call this IMMEDIATELY in the same turn. Write a short summary so the person answering doesn't make them "
+        "repeat themselves. Returns failed if that department can't take calls (then take a message)."),
+    "parameters": {"type": "object", "properties": {
+        "department": {"type": "string", "enum": ["service", "sales", "parts", "service_manager", "sales_manager"]},
+        "reason": {**_s, "description": "One sentence: what they need"},
+        "caller_name": {**_s, "description": "The caller's name, if known"},
+        "mood": {"type": "string", "enum": ["calm", "frustrated", "upset"]},
+        "summary": {**_s, "description": "Up to two sentences for the person answering: who, what, what's been done"},
+    }, "required": ["department", "reason"]},
+}
+
+TAKE_MESSAGE = {
+    "type": "function",
+    "name": "take_message",
+    "description": (
+        "Leave a message for a department when nobody can pick up (or on a text). Get their name, the best "
+        "number (the one they're calling from is fine if they say so) and what it's about first. Returns taken."),
+    "parameters": {"type": "object", "properties": {
+        "department": {"type": "string", "enum": ["service", "sales", "parts", "service_manager", "sales_manager"]},
+        "name": _s,
+        "callback_number": {**_s, "description": "10 digits, only if different from the number they're calling from"},
+        "message": {**_s, "description": "One or two sentences"},
+    }, "required": ["department", "message"]},
+}
+
+ALL_TOOLS = [FIND_TIMES, BOOK_SERVICE, TRANSFER, END_CALL]           # Grok SIP alternative (Phase 1 set)
+RELAY_TOOLS = [FIND_TIMES, BOOK_SERVICE, MOVE_BOOKING, CANCEL_BOOKING, TRANSFER_CALL, TAKE_MESSAGE, END_CALL]
+SMS_TOOLS = [FIND_TIMES, BOOK_SERVICE, MOVE_BOOKING, CANCEL_BOOKING, TAKE_MESSAGE]
 
 RULE_WORDS = [
     ("saturday", "On Saturdays the last start time is 2:45 PM."),
@@ -149,3 +212,38 @@ def book_result(res: dict) -> dict:
     if st == "busy":
         return {"status": "busy", "next": "Say it'll take just a moment longer, then call book_service again once."}
     return {"status": "failed", "next": "Apologize once. Offer to get a manager or have the shop call them back."}
+
+
+def move_result(res: dict) -> dict:
+    st = res.get("status")
+    if st == "moved":
+        slot = res.get("slot") or {}
+        return {"status": "moved", "when": D.slot_words(slot) if slot.get("date") else "",
+                "was": D.slot_words(res["old"]) if (res.get("old") or {}).get("date") else "",
+                "confirmation_code": D.spell_ref(res.get("ref", "")),
+                "next": "Say the new day and time once and that the confirmation code stays the same."}
+    if st == "not_found":
+        return {"status": "not_found", "next": ("Say you couldn't find that appointment under this phone number. Ask "
+                                                "for the confirmation code, or offer to book a new time.")}
+    if st == "taken":
+        opts = _opts(res.get("options"))
+        out = {"status": "taken", "next": "Say that time just filled up. Offer only these times; then call move_booking again."}
+        if opts:
+            out.update(options=opts, say_options=D.options_words(res["options"]))
+        return out
+    return {**book_result(res), "next": book_result(res)["next"].replace("book_service", "move_booking")}
+
+
+def cancel_result(res: dict) -> dict:
+    st = res.get("status")
+    if st == "cancelled":
+        return {"status": "cancelled", "was": D.slot_words(res["old"]) if (res.get("old") or {}).get("date") else "",
+                "next": "Say it's cancelled, and ask if they'd like to book a new time."}
+    if st == "not_found":
+        return {"status": "not_found", "next": "Say you couldn't find that appointment under this phone number. Ask for the confirmation code."}
+    if st == "need_info":
+        return {"status": "need_info", "missing": ", ".join(res.get("missing") or []),
+                "next": "Ask which appointment (the confirmation code), then call cancel_booking again."}
+    if st == "busy":
+        return {"status": "busy", "next": "Say it'll take just a moment longer, then call cancel_booking again once."}
+    return {"status": "failed", "next": "Apologize once. Offer to have the shop call them back."}

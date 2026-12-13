@@ -6,6 +6,7 @@ Flow (one in-progress appointment per browser, kept server-side under a cookie):
   /book/time        week view, open start times; "Next week" pages forward (12 weeks)
   /book/contact     name, phone, email -> "Confirm appointment"
   /book/done        confirmation with a reference number
+  /book/manage      "Change or cancel": confirmation code + phone -> view -> new time (week view) or cancel
 Also: /bookings (staff list), /api/bookings, /api/availability, /health.
 
 Run:  python -m scheduler.server [--port 8800] [--data data/scheduler] [--seed bayline] [--now 2027-01-04T08:00]
@@ -29,6 +30,7 @@ from .store import BadSlot, SlotTaken, Store
 HERE = Path(__file__).resolve().parent
 CSS = (HERE / "static" / "style.css").read_text()
 COOKIE = "bac_draft"
+MCOOKIE = "bac_manage"
 E = html.escape
 
 SHOP = {
@@ -95,14 +97,15 @@ def services_page(draft: dict, error: str = "") -> str:
 </form>""", step=1)
 
 
-def time_page(store: Store, draft: dict, week: date, error: str = "") -> str:
+def time_page(store: Store, draft: dict, week: date, error: str = "", base: str = "/book/time",
+              title: str = "Pick a day and time", step: int = 2) -> str:
     today = store.today()
     first, last = R.week_start(today), R.week_start(today + timedelta(days=R.BOOKING_WINDOW_DAYS))
     week = min(max(R.week_start(week), first), last)
     prev_w, next_w = week - timedelta(days=7), week + timedelta(days=7)
-    prev = (f'<a class="btn ghost" id="prev-week" href="/book/time?week={prev_w.isoformat()}">&larr; Previous week</a>'
+    prev = (f'<a class="btn ghost" id="prev-week" href="{base}?week={prev_w.isoformat()}">&larr; Previous week</a>'
             if week > first else '<span class="btn ghost disabled">&larr; Previous week</span>')
-    nxt = (f'<a class="btn ghost" id="next-week" href="/book/time?week={next_w.isoformat()}">Next week &rarr;</a>'
+    nxt = (f'<a class="btn ghost" id="next-week" href="{base}?week={next_w.isoformat()}">Next week &rarr;</a>'
            if week < last else '<span class="btn ghost disabled" id="next-week-end">Next week &rarr;</span>')
     cols = []
     for i in range(7):
@@ -129,13 +132,13 @@ def time_page(store: Store, draft: dict, week: date, error: str = "") -> str:
             btns, note = [], '<p class="note">Past</p>'
         cols.append(f'<div class="day" data-date="{d.isoformat()}">{head}{note}<div class="slots">{"".join(btns)}</div></div>')
     err = f'<p class="error" role="alert">{E(error)}</p>' if error else ""
-    picked = ", ".join(R.SERVICE_BY_ID[s]["name"] for s in draft.get("services", []) if s in R.SERVICE_BY_ID)
+    picked = draft.get("label") or ", ".join(R.SERVICE_BY_ID[s]["name"] for s in draft.get("services", []) if s in R.SERVICE_BY_ID)
     return page("Pick a time", f"""
 <section class="card">
-<h1>Pick a day and time</h1><p class="muted">For: {E(picked or 'service visit')}</p>{err}
+<h1>{E(title)}</h1><p class="muted">For: {E(picked or 'service visit')}</p>{err}
 <div class="weeknav">{prev}<h2 id="week-label" data-week="{week.isoformat()}">{nice_date(week)} - {nice_date(week + timedelta(days=6))}, {(week + timedelta(days=6)).year}</h2>{nxt}</div>
-<form method="post" action="/book/time" class="week" data-week="{week.isoformat()}">{''.join(cols)}</form>
-</section>""", step=2)
+<form method="post" action="{base}" class="week" data-week="{week.isoformat()}">{''.join(cols)}</form>
+</section>""", step=step)
 
 
 def contact_page(draft: dict, error: str = "") -> str:
@@ -152,37 +155,90 @@ def contact_page(draft: dict, error: str = "") -> str:
 <a class="small" href="/book/time?week={R.week_start(d).isoformat()}">Change time</a>
 <div class="row">
 <label class="field">First name <input name="first_name" id="first_name" required autocomplete="given-name"></label>
-<label class="field">Last name <input name="last_name" id="last_name" required autocomplete="family-name"></label></div>
+<label class="field">Last name <input name="last_name" id="last_name" required autocomplete="family-name" data-private></label></div>
 <div class="row">
-<label class="field">Mobile phone <input name="phone" id="phone" required inputmode="tel" autocomplete="tel"></label>
-<label class="field">Email (optional) <input name="email" id="email" type="email" autocomplete="email"></label></div>
+<label class="field">Mobile phone <input name="phone" id="phone" required inputmode="tel" autocomplete="tel" data-private></label>
+<label class="field">Email (optional) <input name="email" id="email" type="email" autocomplete="email" data-private></label></div>
 <p class="muted small">We'll text you a reminder the day before. No payment is taken online.</p>
 <div class="actions"><button class="btn primary" type="submit" id="confirm">Confirm appointment</button></div>
 </form>""", step=3)
 
 
-def done_page(b: dict) -> str:
+def when_words(b: dict) -> str:
+    return f"{nice_date(date.fromisoformat(b['date']))}, {b['date'][:4]} at {b['time']}"
+
+
+def done_page(b: dict, changed: bool = False) -> str:
     return page("You're booked", f"""
 <section class="card narrow done">
 <div class="tick" aria-hidden="true">&#10003;</div>
-<h1>You're booked!</h1>
+<h1>{"Your new time is set!" if changed else "You're booked!"}</h1>
 <p>Confirmation <b id="ref">{E(b['ref'])}</b></p>
 <dl class="summary"><dt>When</dt><dd id="done-when" data-date="{b['date']}" data-time="{E(b['time'])}">{nice_date(date.fromisoformat(b['date']))}, {b['date'][:4]} at {E(b['time'])}</dd>
 <dt>Service</dt><dd id="done-service">{E(', '.join(b['services']) or 'Service visit')}</dd>
-<dt>Name</dt><dd>{E(b['customer']['first_name'])} {E(b['customer']['last_name'])}</dd></dl>
-<p class="muted">Need to change it? Call us at {SHOP['phone']}.</p>
+<dt>Name</dt><dd>{E(b['customer']['first_name'])} <span data-private>{E(b['customer']['last_name'])}</span></dd></dl>
+<p class="muted">Need to change it? <a href="/book/manage">Change or cancel online</a> or call us at {SHOP['phone']}.</p>
 <a class="btn ghost" href="/book/">Book another</a>
 </section>""")
 
 
+def manage_page(error: str = "") -> str:
+    err = f'<p class="error" role="alert">{E(error)}</p>' if error else ""
+    return page("Change or cancel", f"""
+<form method="post" action="/book/manage" class="card narrow">
+<h1>Change or cancel an appointment</h1>{err}
+<p class="muted">Enter the confirmation code from your booking and the phone number you booked with.</p>
+<div class="row">
+<label class="field">Confirmation code <input name="ref" id="ref-code" required placeholder="BAC-12345" autocomplete="off"></label>
+<label class="field">Phone <input name="phone" id="manage-phone" required inputmode="tel" data-private></label></div>
+<div class="actions"><button class="btn primary" type="submit" id="find-booking">Find my appointment</button></div>
+</form>""")
+
+
+def manage_view_page(b: dict) -> str:
+    week = R.week_start(date.fromisoformat(b['date'])).isoformat()
+    return page("Your appointment", f"""
+<section class="card narrow">
+<h1>Your appointment</h1>
+<dl class="summary"><dt>Confirmation</dt><dd id="m-ref">{E(b['ref'])}</dd>
+<dt>When</dt><dd id="m-when" data-date="{b['date']}" data-time="{E(b['time'])}">{when_words(b)}</dd>
+<dt>Service</dt><dd>{E(', '.join(b['services']) or 'Service visit')}</dd>
+<dt>Name</dt><dd>{E(b['customer']['first_name'])} <span data-private>{E(b['customer']['last_name'])}</span></dd></dl>
+<div class="actions split">
+<a class="btn primary" id="change-time" href="/book/manage/time?week={week}">Change time</a>
+<form method="post" action="/book/manage/cancel"><button class="btn ghost danger" type="submit" id="cancel-appt">Cancel appointment</button></form>
+</div></section>""")
+
+
+def manage_confirm_page(b: dict, new_value: str) -> str:
+    d, m = Store.parse_slot(new_value)
+    return page("Confirm new time", f"""
+<form method="post" action="/book/manage/confirm" class="card narrow">
+<h1>Move your appointment?</h1>
+<dl class="summary"><dt>Was</dt><dd id="m-old"><s>{when_words(b)}</s></dd>
+<dt>New time</dt><dd id="m-new" data-date="{d.isoformat()}" data-time="{R.fmt_min(m)}">{nice_date(d)}, {d.year} at {R.fmt_min(m)}</dd></dl>
+<a class="small" href="/book/manage/time?week={R.week_start(d).isoformat()}">Pick a different time</a>
+<div class="actions"><button class="btn primary" type="submit" id="confirm-move">Confirm new time</button></div>
+</form>""")
+
+
+def cancelled_page(b: dict) -> str:
+    return page("Cancelled", f"""
+<section class="card narrow done">
+<h1>Appointment cancelled</h1>
+<p>Confirmation <b id="cancelled-ref">{E(b['ref'])}</b> for {when_words(b)} is cancelled.</p>
+<a class="btn ghost" href="/book/">Book a new time</a>
+</section>""")
+
+
 def bookings_page(store: Store) -> str:
-    rows = "".join(f"""<tr><td>{E(b['ref'])}</td><td>{E(b['date'])}</td><td>{E(b['time'])}</td><td>{E(', '.join(b['services']))}</td>
-<td>{E(b['customer']['first_name'])} {E(b['customer']['last_name'])}</td><td>{E(' '.join(str(x) for x in (b.get('vehicle') or {}).values() if x))}</td><td>{E(b['created_at'])}</td></tr>"""
+    rows = "".join(f"""<tr class="{E(b['status'])}"><td>{E(b['ref'])}</td><td>{E(b['date'])}</td><td>{E(b['time'])}</td><td>{E(', '.join(b['services']))}</td>
+<td>{E(b['customer']['first_name'])} {E(b['customer']['last_name'])}</td><td>{E(' '.join(str(x) for x in (b.get('vehicle') or {}).values() if x))}</td><td>{E(b['status'])}{' (moved)' if b.get('history') else ''}</td><td>{E(b['created_at'])}</td></tr>"""
                    for b in sorted(store.bookings, key=lambda b: b["slot"]))
     return page("Bookings", f"""<section class="card"><h1>Upcoming bookings</h1>
 <p class="muted">Staff view. Also at <a href="/api/bookings">/api/bookings</a> as JSON.</p>
-<table class="list"><thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Services</th><th>Customer</th><th>Vehicle</th><th>Booked at</th></tr></thead>
-<tbody>{rows or '<tr><td colspan="7" class="muted">No bookings yet.</td></tr>'}</tbody></table></section>""")
+<table class="list"><thead><tr><th>Ref</th><th>Date</th><th>Time</th><th>Services</th><th>Customer</th><th>Vehicle</th><th>Status</th><th>Booked at</th></tr></thead>
+<tbody>{rows or '<tr><td colspan="8" class="muted">No bookings yet.</td></tr>'}</tbody></table></section>""")
 
 
 def make_handler(store: Store):
@@ -220,6 +276,12 @@ def make_handler(store: Store):
             c = cookies.SimpleCookie(self.headers.get("Cookie", ""))
             return store.draft(c[COOKIE].value if COOKIE in c else None)
 
+        def _manage(self):
+            c = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+            m = store.manage.get(c[MCOOKIE].value if MCOOKIE in c else "")
+            b = store.by_ref(m["ref"]) if m else None
+            return (m, b) if b and b["status"] == "confirmed" else (None, None)
+
         def _form(self) -> dict:
             n = min(int(self.headers.get("Content-Length") or 0), 64 * 1024)
             return {k: v for k, v in parse_qs(self.rfile.read(n).decode(), keep_blank_values=True).items()}
@@ -250,7 +312,31 @@ def make_handler(store: Store):
                 return self._json({"from": start.isoformat(), "days": days, "open": store.open_slots(start, days)})
             if p == "/book/done":
                 b = next((x for x in store.bookings if x["ref"] == q.get("ref")), None)
-                return self._send(200, done_page(b)) if b else self._redirect("/book/")
+                return self._send(200, done_page(b, q.get("changed") == "1")) if b else self._redirect("/book/")
+            if p == "/book/cancelled":
+                b = store.by_ref(q.get("ref", ""))
+                return self._send(200, cancelled_page(b)) if b and b["status"] == "cancelled" else self._redirect("/book/")
+            if p == "/book/manage":
+                errs = {"notfound": "We couldn't find that appointment. Check the code and phone number."}
+                return self._send(200, manage_page(errs.get(q.get("error", ""), "")))
+            if p.startswith("/book/manage/"):
+                m, b = self._manage()
+                if b is None:
+                    return self._redirect("/book/manage")
+                if p == "/book/manage/view":
+                    return self._send(200, manage_view_page(b))
+                if p == "/book/manage/time":
+                    try:
+                        week = date.fromisoformat(q["week"]) if q.get("week") else store.today()
+                    except ValueError:
+                        week = store.today()
+                    err = {"taken": "Sorry, that time was just booked. Please pick another.",
+                           "bad": "Please pick one of the open times."}.get(q.get("error", ""), "")
+                    return self._send(200, time_page(store, {"label": ", ".join(b["services"])}, week, err,
+                                                     base="/book/manage/time", title="Pick a new time", step=0))
+                if p == "/book/manage/confirm" and m["slot"]:
+                    return self._send(200, manage_confirm_page(b, m["slot"]))
+                return self._redirect("/book/manage/view")
             draft = self._draft()
             if draft is None:
                 return self._redirect("/book/")
@@ -279,6 +365,40 @@ def make_handler(store: Store):
             if p == "/book/start":
                 did = store.new_draft()
                 return self._redirect("/book/services", {"Set-Cookie": f"{COOKIE}={did}; Path=/; HttpOnly; SameSite=Lax"})
+            if p == "/book/manage":
+                b = store.find(one("ref"), one("phone"))
+                if b is None:
+                    return self._redirect("/book/manage?error=notfound")
+                tok = store.new_manage(b["ref"])
+                return self._redirect("/book/manage/view", {"Set-Cookie": f"{MCOOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax"})
+            if p.startswith("/book/manage/"):
+                m, b = self._manage()
+                if b is None:
+                    return self._redirect("/book/manage")
+                if p == "/book/manage/time":
+                    try:
+                        d, mi = Store.parse_slot(one("slot"))
+                    except BadSlot:
+                        return self._redirect("/book/manage/time?error=bad")
+                    if store.slot_state(d, mi) != "open":
+                        return self._redirect(f"/book/manage/time?{urlencode({'week': d.isoformat(), 'error': 'taken'})}")
+                    m["slot"] = one("slot")
+                    return self._redirect("/book/manage/confirm")
+                if p == "/book/manage/confirm":
+                    if not m["slot"]:
+                        return self._redirect("/book/manage/view")
+                    try:
+                        store.reschedule(b["ref"], m["slot"])
+                    except (SlotTaken, BadSlot):
+                        d, _ = Store.parse_slot(m["slot"])
+                        m["slot"] = ""
+                        return self._redirect(f"/book/manage/time?{urlencode({'week': d.isoformat(), 'error': 'taken'})}")
+                    m["slot"] = ""
+                    return self._redirect(f"/book/done?ref={b['ref']}&changed=1")
+                if p == "/book/manage/cancel":
+                    store.cancel(b["ref"])
+                    return self._redirect(f"/book/cancelled?ref={b['ref']}", {"Set-Cookie": f"{MCOOKIE}=; Path=/; Max-Age=0"})
+                return self._send(404, "not found", "text/plain")
             draft = self._draft()
             if draft is None:
                 return self._redirect("/book/")

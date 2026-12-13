@@ -1,0 +1,23 @@
+# The shop's booking site (the page the receptionist books on). Not installed by this repo.
+[Unit]
+Description=Bayline Auto Care booking site (demo scheduler)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bayline
+WorkingDirectory=/srv/bayline
+EnvironmentFile=/srv/bayline/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/srv/bayline/.venv/bin/python -m scheduler.server --host 127.0.0.1 --port 8800
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/bayline/data
+
+[Install]
+WantedBy=multi-user.target

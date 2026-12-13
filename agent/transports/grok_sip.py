@@ -144,7 +144,7 @@ class GrokSipTransport(Transport):
         if self.ws is not None:
             await self.ws.close()
 
-    async def transfer(self, target: str) -> tuple[bool, str]:
+    async def transfer(self, target: str, context: dict | None = None) -> tuple[bool, str]:
         status, detail = await self.rest.refer(self.call_id, target)
         log.info("call %s refer -> %s", self.call_id, status)
         return status == 200, f"HTTP {status}"

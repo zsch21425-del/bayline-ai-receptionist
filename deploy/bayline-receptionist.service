@@ -1,0 +1,31 @@
+# The receptionist (Twilio Agent Connect + ConversationRelay). Not installed by this repo.
+# Install by hand (Phase 3):
+#   sudo cp deploy/bayline-*.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now bayline-scheduler bayline-receptionist
+# Adjust User= and the /srv/bayline paths to where you cloned the repo.
+[Unit]
+Description=Bayline Auto Care AI receptionist (Agent Connect + ConversationRelay)
+After=network-online.target bayline-scheduler.service
+Wants=network-online.target bayline-scheduler.service
+
+[Service]
+Type=simple
+User=bayline
+WorkingDirectory=/srv/bayline
+# Secrets live only in .env (chmod 600), never in this file.
+EnvironmentFile=/srv/bayline/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=TAC_ANALYTICS_DISABLED=true
+ExecStart=/srv/bayline/.venv/bin/python -m agent.agent_connect
+Restart=on-failure
+RestartSec=3
+# Belt and braces for a public line
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/bayline/data
+MemoryMax=1500M
+
+[Install]
+WantedBy=multi-user.target

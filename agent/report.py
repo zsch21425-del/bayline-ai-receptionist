@@ -28,10 +28,19 @@ def build_report(s) -> dict:
         if who.get("vehicle"):
             lines.append("Vehicle: " + " ".join(who["vehicle"].values()))
         lines.append(f"Service: {who['service']}" + (f" ({who['problem']})" if who.get("problem") else ""))
+    moves, cancels, msgs = getattr(s, "moves", []), getattr(s, "cancels", []), getattr(s, "messages", [])
+    t_res = (s.transfer_info or {}).get("result", "")
+    dept = (s.transfer_info or {}).get("department", "")
     if done:
         outcome = f"BOOKED {D.slot_words(done['slot'])}, confirmation {done['ref']}"
-    elif s.transfer_info and s.transfer_info.get("result") == "connected":
-        outcome = "transferred to a manager"
+    elif moves:
+        outcome = f"MOVED {moves[-1]['ref']} to {D.slot_words(moves[-1]['slot'])}"
+    elif cancels:
+        outcome = f"CANCELLED {cancels[-1]['ref']}"
+    elif t_res in ("connected", "connecting"):
+        outcome = f"transferred to {dept.replace('_', ' ')}" if dept else "transferred to a manager"
+    elif msgs:
+        outcome = f"message taken for {msgs[-1]['department'].replace('_', ' ')}"
     elif last:
         outcome = f"not booked (last attempt: {last['status']})"
     elif s.lookups:
@@ -44,9 +53,16 @@ def build_report(s) -> dict:
             f"{x['date']}{' ' + x['time'] if x['time'] else ''} -> {x['status']}" for x in s.lookups))
     if len(s.bookings) > 1:
         lines.append("Booking attempts: " + ", ".join(b["status"] for b in s.bookings))
+    for m in moves:
+        lines.append(f"Moved: {m['ref']} -> {D.slot_words(m['slot'])}")
+    for c in cancels:
+        lines.append(f"Cancelled: {c['ref']}")
+    for m in msgs:
+        lines.append(f"Message for {m['department']}: {m['name'] or '-'} ({m['callback'] or 'no number'}): {m['message']}")
     if s.transfer_info:
         t = s.transfer_info
-        lines.append(f"Transfer at {t['at']}: {t['result']} (reason: {t['reason'] or '-'})")
+        to = f" to {t['department']}" if t.get("department") else ""
+        lines.append(f"Transfer{to} at {t['at']}: {t['result']} (reason: {t['reason'] or '-'})")
         if t.get("mood") in ("frustrated", "upset"):
             lines.append(f"Caller mood: {t['mood']}")
     secs = int(time.time() - s.started)

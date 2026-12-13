@@ -1,0 +1,18 @@
+# cloudflared ingress snippet: merge into your tunnel's config.yml (Phase 3). Not installed by this repo.
+# One hostname for the receptionist (Twilio webhooks, the ConversationRelay websocket, /live),
+# one for the shop's booking site (judges can watch /bookings). Replace the hostnames with yours and
+# set PUBLIC_BASE_URL=https://receptionist.example.com in .env.
+#
+#   cloudflared tunnel route dns <tunnel> receptionist.example.com
+#   cloudflared tunnel route dns <tunnel> book.example.com
+ingress:
+  - hostname: receptionist.example.com
+    service: http://127.0.0.1:8790
+    originRequest:
+      # ConversationRelay keeps a websocket open for the whole call
+      connectTimeout: 10s
+      keepAliveTimeout: 15m
+      noHappyEyeballs: true
+  - hostname: book.example.com
+    service: http://127.0.0.1:8800
+  - service: http_status:404

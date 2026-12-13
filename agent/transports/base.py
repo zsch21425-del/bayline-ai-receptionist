@@ -1,13 +1,13 @@
 """The transport interface: how a call's audio/text reaches the receptionist logic.
 
-The receptionist (agent/session.py) never talks to Twilio or xAI directly. It consumes normalized
-`Event`s from a transport and calls back through five methods. Two transports:
+The receptionist logic (agent/session.py) never talks to Twilio or xAI directly. It consumes normalized
+`Event`s from a transport and calls back through five methods. Transports:
 
+  agent_connect       Twilio Agent Connect in ConversationRelay mode (agent/agent_connect.py, the headline
+                      path): Twilio does STT/TTS/turn-taking, our LLM loop (agent/conversation.py) calls
+                      the tools directly, and RelayTransport does say / hang up / warm transfer.
   grok_sip            Twilio Elastic SIP Trunking -> xAI Grok Voice (speech-to-speech, tool calls
-                      come from the realtime model). Implemented.
-  conversation_relay  Twilio <Connect><ConversationRelay>: Twilio does STT/TTS, we get text over a
-                      websocket and run our own LLM turn engine with the same tools. Phase 2: the
-                      transport mechanics are implemented; the LLM engine is a stub (no paid API).
+                      come from the realtime model). The alternative.
 
 Write a new transport by subclassing `Transport` and yielding these events:
   caller_text      text      (a finished caller utterance)
@@ -68,5 +68,6 @@ class Transport(ABC):
         """End the call."""
 
     @abstractmethod
-    async def transfer(self, target: str) -> tuple[bool, str]:
-        """Hand the caller to a person at `target` (tel:/sip: URI). (ok, detail)."""
+    async def transfer(self, target: str, context: dict | None = None) -> tuple[bool, str]:
+        """Hand the caller to a person at `target` (tel:/sip: URI). (ok, detail). `context` may carry the
+        warm-handoff record (Agent Connect path)."""

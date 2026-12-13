@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live: {{SHOP_NAME}} AI receptionist</title>
+<style>
+:root{--bg:#0b1118;--panel:#121b26;--line:#223042;--ink:#eef3f8;--muted:#8fa1b5;--brand:#2fb39f;--accent:#ff8a3d;--ok:#35d08a;--warn:#ffcc4d;--bad:#ff6b6b}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.mark{width:40px;height:40px;border-radius:10px;background:var(--accent);display:grid;place-items:center;font-weight:800;font-size:21px;color:#fff}
+.title b{display:block;font-size:20px}.title small{color:var(--muted);font-size:14px}
+.pill{margin-left:auto;display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:99px;background:#1b2633;font-weight:700;font-size:15px;letter-spacing:.4px}
+.pill i{width:11px;height:11px;border-radius:50%;background:var(--muted)}
+.pill.on i{background:var(--bad);animation:pulse 1.2s infinite}.pill.on{color:#fff}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,107,107,.7)}70%{box-shadow:0 0 0 10px rgba(255,107,107,0)}100%{box-shadow:0 0 0 0 rgba(255,107,107,0)}}
+.meta{color:var(--muted);font-size:15px;font-variant-numeric:tabular-nums}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:18px;padding:18px 22px 26px;max-width:1500px;margin:0 auto}
+section{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px;min-width:0}
+h2{margin:0 0 12px;font-size:14px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);font-weight:700}
+#lines{display:flex;flex-direction:column;gap:10px;max-height:64vh;overflow-y:auto;scroll-behavior:smooth;padding-right:4px}
+.b{max-width:88%;padding:11px 15px;border-radius:16px;font-size:21px;line-height:1.35;animation:in .25s ease-out}
+.b.caller{align-self:flex-end;background:#25374d;border-bottom-right-radius:5px}
+.b.assistant{align-self:flex-start;background:#173b37;border-bottom-left-radius:5px}
+.b.system{align-self:center;background:transparent;color:var(--muted);font-size:15px;padding:2px 8px}
+.b small{display:block;font-size:12px;letter-spacing:.8px;text-transform:uppercase;opacity:.65;margin-bottom:2px}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.shot{position:relative;border-radius:12px;overflow:hidden;background:#0e151e;border:1px solid var(--line);aspect-ratio:1280/900;display:grid;place-items:center}
+.shot img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
+.shot .empty{color:var(--muted);font-size:17px;padding:20px;text-align:center}
+.cap{position:absolute;left:12px;right:12px;bottom:12px;background:rgba(11,17,24,.88);border:1px solid var(--line);padding:10px 14px;border-radius:10px;font-size:19px;font-weight:600}
+ol#steps{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:22vh;overflow-y:auto}
+#steps li{display:flex;gap:10px;align-items:baseline;color:var(--muted);font-size:16px}
+#steps li::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--line);transform:translateY(-1px)}
+#steps li.now{color:var(--ink)}#steps li.now::before{background:var(--brand)}
+#steps li.done{color:var(--ok);font-weight:600}#steps li.done::before{background:var(--ok)}
+#cards{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.card{border-radius:14px;padding:14px 16px;border:1px solid var(--line);background:#0f1822;animation:in .3s ease-out}
+.card .k{font-size:13px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);font-weight:700}
+.card .v{font-size:22px;font-weight:700;margin-top:2px}
+.card .s{color:var(--muted);font-size:16px;margin-top:4px}
+.card.ok{border-color:rgba(53,208,138,.5);background:rgba(53,208,138,.08)}.card.ok .v{color:var(--ok)}
+.card.sms{border-color:rgba(47,179,159,.5)}
+.card.handoff{border-color:rgba(255,204,77,.55);background:rgba(255,204,77,.07)}.card.handoff .v{color:var(--warn)}
+.card.bad{border-color:rgba(255,107,107,.5)}
+.foot{color:var(--muted);font-size:13px;text-align:center;padding:0 20px 18px}
+@media (max-width:900px){main{grid-template-columns:1fr;padding:12px}#lines{max-height:none}.b{font-size:19px}header{padding:12px}.pill{margin-left:0}}
+</style></head>
+<body>
+<header>
+  <div class="mark" aria-hidden="true">B</div>
+  <div class="title"><b>{{SHOP_NAME}}</b><small>AI receptionist, live on a real call</small></div>
+  <div class="pill" id="pill"><i></i><span id="state">WAITING FOR A CALL</span></div>
+  <div class="meta"><span id="who"></span> <span id="clock"></span></div>
+</header>
+<main>
+  <section aria-live="polite">
+    <h2>On the phone</h2>
+    <div id="lines"></div>
+  </section>
+  <section>
+    <h2>On the shop's own booking website</h2>
+    <div class="shot" id="shot"><div class="empty">When the assistant checks or books a time, you'll see the browser here.</div></div>
+    <ol id="steps"></ol>
+    <div id="cards"></div>
+  </section>
+</main>
+<p class="foot">Phone numbers are masked. Names, phone and email on the website are blurred.</p>
+<script>
+const Q = "{{TOKEN_QS}}";
+const $ = (id) => document.getElementById(id);
+let started = 0, timer = null;
+function el(tag, cls, html){const e=document.createElement(tag); if(cls) e.className=cls; if(html!==undefined) e.textContent=html; return e;}
+function clockTick(){ if(!started) return; const s=Math.max(0,Math.floor(Date.now()/1000-started)); $("clock").textContent = String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0"); }
+function reset(){ $("lines").innerHTML=""; $("steps").innerHTML=""; $("cards").innerHTML=""; $("shot").innerHTML='<div class="empty">When the assistant checks or books a time, you\'ll see the browser here.</div>'; }
+function line(role, text){ const b=el("div","b "+role); if(role!=="system"){ b.appendChild(el("small",null, role==="caller"?"Caller":"AI assistant")); } b.appendChild(document.createTextNode(text)); $("lines").appendChild(b); $("lines").scrollTop=$("lines").scrollHeight; }
+function step(ev){ document.querySelectorAll("#steps li.now").forEach(li=>li.classList.remove("now")); const li=el("li", ev.kind==="done"?"done":"now", ev.text); $("steps").appendChild(li); $("steps").scrollTop=$("steps").scrollHeight;
+  const box=$("shot"); box.innerHTML=""; if(ev.img){ const im=new Image(); im.alt="The booking website"; im.src=ev.img+Q; box.appendChild(im);} else { box.appendChild(el("div","empty",ev.text)); }
+  box.appendChild(el("div","cap",ev.text)); }
+function card(cls, k, v, s){ const c=el("div","card "+cls); c.appendChild(el("div","k",k)); c.appendChild(el("div","v",v)); if(s) c.appendChild(el("div","s",s)); $("cards").prepend(c); }
+function handle(ev){
+  switch(ev.type){
+    case "call_start": reset(); started=ev.t; $("pill").classList.add("on"); $("state").textContent=ev.direction==="outbound"?"LIVE: CALLING THE CUSTOMER":"LIVE CALL"; $("who").textContent=ev.caller||""; clearInterval(timer); timer=setInterval(clockTick,500); break;
+    case "line": line(ev.role, ev.text); break;
+    case "step": step(ev); break;
+    case "booked": card("ok","Booked on the website", ev.when, ev.service+" · confirmation "+ev.ref); break;
+    case "moved": card("ok","Moved on the website", ev.when, "was "+ev.old+" · "+ev.ref); break;
+    case "cancelled": card("bad","Cancelled on the website", ev.when, ev.ref); break;
+    case "sms": card("sms", ev.direction==="out"?"Text sent to "+(ev.to||"the customer"):"Text from "+(ev.from_||"the customer"), ev.text); break;
+    case "handoff": card("handoff", "Warm transfer: "+ev.department, ev.status==="calling"?"Ringing "+ev.department+"…":ev.status, "Summary for the person answering: "+ev.summary); break;
+    case "message": card("handoff","Message taken for "+ev.department, ev.text, "A callback was offered."); break;
+    case "call_end": $("pill").classList.remove("on"); $("state").textContent="CALL ENDED"; clearInterval(timer); line("system", "Call ended: "+ev.outcome); break;
+  }
+}
+function connect(){ const es=new EventSource("/live/events"+Q); es.onmessage=(m)=>{ try{handle(JSON.parse(m.data));}catch(e){} }; es.onerror=()=>{ es.close(); setTimeout(connect,2000); }; }
+connect();
+</script>
+</body></html>

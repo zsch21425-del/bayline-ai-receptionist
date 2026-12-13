@@ -41,6 +41,12 @@ def fmt_min(m: int) -> str:
     return f"{(h % 12) or 12}:{m % 60:02d} {'PM' if h >= 12 else 'AM'}"
 
 
+def nice_day(iso: str) -> str:
+    """'2027-01-07' -> 'Thu Jan 7' (live screen labels)."""
+    d = date.fromisoformat(iso)
+    return f"{d.strftime('%a')} {d.strftime('%b')} {d.day}"
+
+
 def add_days(iso: str, n: int) -> str:
     return (date.fromisoformat(iso) + timedelta(days=n)).isoformat()
 

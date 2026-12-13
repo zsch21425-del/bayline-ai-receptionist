@@ -1,10 +1,10 @@
-"""The receptionist web service.
+"""The ALTERNATIVE transport's web service: Twilio Elastic SIP Trunking -> xAI Grok Voice (speech-to-speech).
+
+The headline path is Agent Connect + ConversationRelay (agent/agent_connect.py). This one is kept as a
+documented alternative: Twilio only carries the call, and xAI's realtime model does speech + tools.
 
   GET  /health          -> ok
   POST /xai/webhook     signed `realtime.call.incoming` from xAI (grok_sip transport): verify, join call
-  POST /twilio/voice    Twilio voice webhook -> ConversationRelay TwiML (Phase 2; needs TWILIO_AUTH_TOKEN)
-  GET  /twilio/relay    ConversationRelay websocket (Phase 2; needs a TurnEngine)
-  POST /twilio/handoff  <Connect action> after the relay ends: <Dial> a manager or <Hangup/>
 
 Run:  python -m agent.server     (reads .env-style settings from the environment; see .env.example)
 """
@@ -21,20 +21,18 @@ from aiohttp import web
 from .config import Config
 from .report import make_reporter
 from .session import CallSession
-from .transports import conversation_relay as CR
 from .transports.grok_sip import GrokSipTransport, XaiRest
-from .webhook import SignatureError, caller_id_from_sip_headers, verify_twilio, verify_xai_webhook
+from .webhook import SignatureError, caller_id_from_sip_headers, verify_xai_webhook
 
 log = logging.getLogger("agent.server")
 
 
 class State:
-    def __init__(self, cfg: Config, booking=None, rest=None, connect=None, engine_factory=None, reporter=None):
+    def __init__(self, cfg: Config, booking=None, rest=None, connect=None, reporter=None):
         self.cfg = cfg
         self.booking = booking            # BookingDriver (or a fake in tests)
         self.rest = rest                  # XaiRest (or a fake)
         self.connect = connect            # websocket connect (or a fake)
-        self.engine_factory = engine_factory or (lambda: CR.NotConfiguredEngine())
         self.reporter = reporter or make_reporter(cfg)
         self.active: dict[str, asyncio.Task] = {}
         self.seen: dict[str, float] = {}
@@ -91,57 +89,11 @@ async def xai_webhook(req: web.Request):
     return web.Response(text="ok")
 
 
-def _public_url(st: State, req: web.Request) -> str:
-    base = st.cfg.public_base_url.rstrip("/")
-    return (base + req.path_qs) if base else str(req.url)
-
-
-async def twilio_voice(req: web.Request):
-    st: State = req.app[STATE]
-    params = dict(await req.post())
-    if not verify_twilio(st.cfg.twilio_auth_token, _public_url(st, req), params, req.headers.get("X-Twilio-Signature")):
-        return web.Response(status=403, text="invalid signature")
-    base = st.cfg.public_base_url.rstrip("/")
-    ws_url = re.sub(r"^http", "ws", base) + "/twilio/relay"
-    return web.Response(text=CR.twiml(ws_url, st.cfg.greeting, action_url=base + "/twilio/handoff"),
-                        content_type="text/xml")
-
-
-async def twilio_handoff(req: web.Request):
-    st: State = req.app[STATE]
-    params = dict(await req.post())
-    if not verify_twilio(st.cfg.twilio_auth_token, _public_url(st, req), params, req.headers.get("X-Twilio-Signature")):
-        return web.Response(status=403, text="invalid signature")
-    return web.Response(text=CR.handoff_twiml(params.get("HandoffData", "")), content_type="text/xml")
-
-
-async def twilio_relay(req: web.Request):
-    st: State = req.app[STATE]
-    ws = web.WebSocketResponse()
-    await ws.prepare(req)
-    if _busy(st):
-        await ws.send_str(json.dumps({"type": "end", "handoffData": json.dumps({"reason": "busy"})}))
-        await ws.close()
-        return ws
-    transport = CR.ConversationRelayTransport(ws, st.engine_factory())
-    sess = CallSession(st.cfg, st.booking, transport, call_id="relay", reporter=st.reporter)
-    task = asyncio.create_task(sess.run())
-    st.active[f"relay-{id(task)}"] = task
-    try:
-        await task
-    except NotImplementedError:
-        pass
-    return ws
-
-
 def make_app(state: State) -> web.Application:
     app = web.Application(client_max_size=256 * 1024)
     app[STATE] = state
     app.router.add_get("/health", health)
     app.router.add_post("/xai/webhook", xai_webhook)
-    app.router.add_post("/twilio/voice", twilio_voice)
-    app.router.add_post("/twilio/handoff", twilio_handoff)
-    app.router.add_get("/twilio/relay", twilio_relay)
     return app
 
 

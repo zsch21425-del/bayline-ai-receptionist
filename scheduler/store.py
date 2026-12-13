@@ -27,6 +27,7 @@ class Store:
         self.now_fn = now_fn or datetime.now
         self.lock = threading.Lock()
         self.drafts: dict[str, dict] = {}
+        self.manage: dict[str, dict] = {}     # "manage my booking" sessions: token -> {ref, slot}
         self.bookings: list[dict] = json.loads(self.file.read_text()) if self.file.exists() else []
 
     # ---- time ---------------------------------------------------------------
@@ -113,7 +114,62 @@ class Store:
                 "created_at": self.now().isoformat(timespec="seconds"),
             }
             self.bookings.append(b)
-            tmp = self.file.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.bookings, indent=2))
-            tmp.replace(self.file)
+            self._save()
+        return b
+
+    def _save(self):
+        tmp = self.file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.bookings, indent=2))
+        tmp.replace(self.file)
+
+    # ---- manage an existing booking (change time / cancel) ---------------------------
+    @staticmethod
+    def _digits(s) -> str:
+        d = "".join(ch for ch in str(s or "") if ch.isdigit())
+        return d[1:] if len(d) == 11 and d.startswith("1") else d
+
+    def find(self, ref: str, phone: str) -> dict | None:
+        """A confirmed booking by confirmation code + the phone number it was booked with."""
+        ref = str(ref or "").strip().upper().replace(" ", "")
+        if ref and not ref.startswith("BAC-") and ref[3:4] != "-":
+            ref = "BAC-" + ref.removeprefix("BAC")
+        want = self._digits(phone)
+        for b in self.bookings:
+            if b["ref"] == ref and b["status"] == "confirmed" and want and self._digits(b["customer"]["phone"]) == want:
+                return b
+        return None
+
+    def new_manage(self, ref: str) -> str:
+        tok = secrets.token_urlsafe(12)
+        with self.lock:
+            if len(self.manage) > 500:
+                self.manage.pop(next(iter(self.manage)))
+            self.manage[tok] = {"ref": ref, "slot": ""}
+        return tok
+
+    def by_ref(self, ref: str) -> dict | None:
+        return next((b for b in self.bookings if b["ref"] == ref), None)
+
+    def reschedule(self, ref: str, value: str) -> dict:
+        d, m = self.parse_slot(value)
+        with self.lock:
+            b = self.by_ref(ref)
+            if b is None or b["status"] != "confirmed":
+                raise BadSlot(ref)
+            state = self.slot_state(d, m)
+            if state != "open":
+                raise SlotTaken(state)
+            b.setdefault("history", []).append({"from": b["slot"], "at": self.now().isoformat(timespec="seconds")})
+            b["slot"], b["date"], b["time"] = f"{d.isoformat()}T{R.hhmm(m)}", d.isoformat(), R.fmt_min(m)
+            self._save()
+        return b
+
+    def cancel(self, ref: str) -> dict:
+        with self.lock:
+            b = self.by_ref(ref)
+            if b is None or b["status"] != "confirmed":
+                raise BadSlot(ref)
+            b["status"] = "cancelled"
+            b["cancelled_at"] = self.now().isoformat(timespec="seconds")
+            self._save()
         return b

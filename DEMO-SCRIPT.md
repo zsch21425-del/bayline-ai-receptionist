@@ -1,75 +1,90 @@
 # Demo video script (under 3 minutes)
 
-Goal: a live call starts in the first 15 seconds, and the judge watches a real booking land on the
-shop's schedule while the caller is still on the line.
+Goal: a live call is under way within the first 10-15 seconds. The viewer watches the booking land
+on the live screen, sees the text arrive, sees the booking change by text, and hears a sales
+transfer with the whisper.
 
-**Screen layout:** left two-thirds = the shop's scheduler in a browser (the receptionist's own
-headed Chromium, `BOOKING_HEADLESS=0 BOOKING_SLOW_MO_MS=250`), right third = phone on speaker
-(screen-mirrored or a phone-call overlay) with live captions. Bottom strip: the agent's console log.
+**Caller:** Zach, on his own phone, on speaker.
+**Screen:** left two-thirds is `/live?k=...` (the transcript plus the receptionist's browser
+screenshots and steps). The right third is the phone screen (mirrored), so the texts are visible.
+A second phone (the "Sales desk", set as `DEPT_SALES_NUMBER`) sits on the desk in shot.
 
-**Before recording:** scheduler running with a fixed seed and `--now` set to a weekday morning, the
-receptionist service up, `/bookings` open in a second tab, a "taken" slot picked for the ask
-(Thursday 10:00 AM in the default seed, or whichever `find_slot` returns).
+**Before recording:**
+- Scheduler on a fixed seed with `--now` set to a weekday morning (Thursday 10:00 taken in the
+  default seed). Receptionist up behind the tunnel.
+- `SMS_ENABLED=true` (the texting registration is approved), `DEPT_NOTIFY_SMS=true`.
+- Zach's number is not in memory yet (run `deploy/reset-demo.sh`).
+- One test call made, `/live` open and connected.
 
 ---
 
-### 0:00-0:15 Cold open: the call starts
+### 0:00-0:12 Cold open: the call starts
 
-- (Phone rings on screen. Dial the shop's number.)
-- **Receptionist:** "Thanks for calling Bayline Auto Care. I'm Ava, the shop's virtual assistant. I can
-  book you in, answer a quick question, or get you to a manager."
-- **Caller:** "Hi, my brakes are grinding. Can I bring it in Thursday at ten?"
-- Lower-third title: *Bayline Auto Care. An AI receptionist that really books.*
+- (Zach dials. The live screen flips to "Call in progress" with a masked number.)
+- **Receptionist:** "Thanks for calling Bayline Auto Care. I'm Ava, the shop's AI assistant. I can
+  book or change an appointment, or get you to the right department."
+- **Zach:** "Hi, my brakes are grinding. Can I bring it in Thursday at ten?"
+- Lower third: *Twilio Agent Connect + ConversationRelay. An AI receptionist that really books.*
 
-### 0:15-0:45 It checks the real schedule
+### 0:12-0:40 It checks the real schedule (live screen)
 
 - **Receptionist:** "One moment while I check the schedule."
-- (Browser, left: Start -> ticks *Brake Inspection* -> types the note -> Continue -> the week view.
-  Thursday 10:00 is struck through.)
-- **Receptionist:** "Ten o'clock Thursday is already booked. I have 9:30, 10:30, or 11:15 on Thursday.
-  Which works?"
-- Caption: *Never offers a time it hasn't checked. Nearest three, same day first.*
+- (Live screen: "Opened the booking page", "Picked Brake Inspection", screenshot of the week view
+  with Thursday 10:00 taken.)
+- **Receptionist:** "Ten o'clock Thursday is already booked. I have 9:30, 10:30, or 11:15 on
+  Thursday. Which works?"
+- **Zach** (cuts in halfway): "Ten thirty." The agent stops mid-sentence. Caption: *Barge-in: it
+  stops talking and only remembers what you actually heard.*
 
-### 0:45-1:25 It books while you're on the line
+### 0:40-1:10 It books while you're on the line, and the text arrives
 
-- **Caller:** "10:30."
-- **Receptionist:** "Great, I just need a few details. What's your first and last name?" ->
-  "Sam Rivera." -> "Is the number you're calling from the best one to reach you?" -> "Yes."
-- **Receptionist:** "One moment while I book that."
-- (Browser: clicks 10:30 -> types Sam / Rivera / phone -> **Confirm appointment** -> "You're booked!"
-  with the code.)
-- **Receptionist:** "You're all set for Thursday, January 7th at 10:30 AM for a brake inspection. Your
-  confirmation code is B-A-C, 2-9-0-7-2. Is there anything else I can help with?"
-- (Switch to the `/bookings` tab and refresh: the new row is there.)
+- **Receptionist:** "Great. What's your first and last name?" **Zach:** "Zach ..." -> "Is this number
+  the best one to reach you?" -> "Yes."
+- **Receptionist:** "One moment while I book that." (Live screen: details filled with the last name
+  and phone blurred, Confirm pressed, green "Booked BAC-xxxxx" card.)
+- **Receptionist:** "You're all set for Thursday, January 7th at 10:30 AM for a brake inspection.
+  Your confirmation code is B-A-C ..."
+- (Zach's phone buzzes: the confirmation text arrives on screen. The live screen shows a "Text
+  sent" card.)
 
-### 1:25-1:55 It knows when to get a person
+### 1:10-1:45 A sales transfer with the whisper
 
-- **Caller:** "Actually, the last time I was in, the bill was way higher than the quote. That's
-  ridiculous."
-- **Receptionist:** "I'm sorry, that sounds frustrating. Would you like me to get a manager for you?"
-- **Caller:** "Yes."
-- **Receptionist:** "Sure, I'll get a manager for you. I'm also sending the manager a summary of this
-  call, so you won't have to repeat yourself." (Transfer rings the manager's phone on screen.)
+- **Zach:** "Also, I'm thinking about trading the car in. Can I talk to someone in sales?"
+- **Receptionist:** "Sure. I'll put you through to Sales and pass along what you need, so you won't
+  have to repeat yourself."
+- (Live screen: a handoff card with the summary. The sales phone on the desk rings and gets the
+  summary text.)
+- Sales picks up on speaker. The **whisper**, which only staff hear: "Bayline Auto Care A.I. assistant,
+  transferring a caller to Sales. Zach, calling from a number ending 0142. Needs: thinking about a
+  trade-in. Done so far: booked a brake inspection Thursday at 10:30 AM. Connecting you now."
+- Sales: "Hi Zach, I hear you're thinking about a trade-in?" (Cut after 3 seconds.) Caption:
+  *Warm handoff: summary first, whispered to staff, texted, on screen. No answer -> the AI takes a message.*
 
-### 1:55-2:20 What the owner sees
+### 1:45-2:15 A change by text
 
-- Show the summary (console or email): name, callback, vehicle, *BOOKED Thursday 10:30,
-  confirmation BAC-29072*, times lookups, *Transfer: connected (reason: dispute over last bill)*,
-  *Caller mood: frustrated*, then the transcript.
+- (Close-up on Zach's phone.) Zach replies to the confirmation: "Can we do Friday morning instead?"
+- (Live screen: "Opened Manage booking", the week view on Friday, "Moved" card.)
+- Reply text: "Done. You're now booked Friday, January 8th at 8:00 AM ... same code." Caption: *Same
+  agent, same tools, same guards, by text.*
 
-### 2:20-2:50 How it's built (fast)
+### 2:15-2:45 How it's built (fast)
 
-- Architecture diagram from the README: Twilio number -> **Twilio Elastic SIP Trunking** -> xAI Grok
-  Voice realtime -> our server -> Playwright browser -> the shop's existing booking page.
-- Callouts: works with the booking page a shop already has (no calendar API); the transport is
-  pluggable: **Twilio ConversationRelay** with any LLM is the second transport; signed webhooks;
-  cost guards; tested offline with a real browser.
+- The README's Mermaid diagram: Twilio number -> **ConversationRelay** <-> **Agent Connect**
+  `VoiceChannel` -> streaming LLM + tools -> Playwright on the shop's own booking page. Plus
+  Messaging for texts and `<Dial>` with a whisper URL for handoffs.
+- Callouts: no calendar API (it uses the page the shop already has); it remembers returning
+  callers; check-first is enforced in code; it says it's an AI; rate limits, allow-listed transfers
+  and call length limits for a public line; tested offline with a real browser.
 
-### 2:50-3:00 Close
+### 2:45-2:55 Close
 
-- "Bayline Auto Care. It doesn't take a message. It books." Repo URL + "MIT licensed".
+- "Bayline Auto Care. It doesn't take a message. It books." Repo URL + "MIT licensed" + the judge number.
 
 ---
 
-**Backup take:** if the live call misbehaves, record `python scripts/offline_call.py` with the headed
-browser (same booking, scripted dialogue) and use the live call only for the opening 15 seconds.
+**Backup takes:**
+- If the transfer phone doesn't answer, keep the take. It shows the no-answer path ("Sales didn't
+  pick up. I can take a message and have them call you back").
+- If texting isn't approved in time, show the live screen's "Text" card and cut the text-change segment.
+- Record a second call from the same phone to show memory: "Hi Zach ... are you calling about your
+  brake inspection on Friday?"

@@ -63,7 +63,7 @@ class SessionSetup(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Today is Monday, January 4th, 2027", s["instructions"])
             self.assertIn("Sun Jan 10 = 2027-01-10 (closed)", s["instructions"])
             self.assertEqual(second["type"], "response.create")
-            self.assertIn("virtual assistant", second["response"]["instructions"])
+            self.assertIn("AI assistant", second["response"]["instructions"])   # discloses it's an AI up front
 
     def test_prompt_rules(self):
         p = build_instructions(Config(), None, NOW)
